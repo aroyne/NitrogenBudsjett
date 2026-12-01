@@ -474,9 +474,20 @@ SANKEY_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plot
 # subpools (HS.HS, AT.AT, RW.RW) is drawn as a single node.
 POOL_SANKEYS = ['EF', 'AG', 'MP', 'FS', 'PR', 'HY', 'HS', 'AT', 'RW']
 
-# Columns of the national diagram, left to right; AT and RW appear twice, as
-# inputs/imports on the left and emissions/exports on the right.
-NATIONAL_SANKEY_COLS = [['AT_in', 'RW_in'], ['FS', 'AG'], ['MP'], ['HS'], ['PR'], ['EF', 'HY'], ['AT_out', 'RW_out']]
+# Columns of the national diagram, left to right; AT, RW and coastal waters
+# (CW) appear twice, as inputs on the left and outputs on the right.
+NATIONAL_SANKEY_COLS = [['AT_in', 'RW_in', 'CW_in'], ['FS', 'AG'], ['MP'], ['HS'], ['PR'], ['EF', 'HY'],
+                        ['AT_out', 'RW_out', 'CW_out']]
+# Coastal waters (HY.CW) is drawn as an edge node of its own in the national
+# diagram, like AT and RW: it has no area boundary, deposition or
+# denitrification in the budget, so it cannot be balanced and is a receiving
+# body (discharges) and a source (wild catch) rather than a pool. The HY node
+# then holds surface water and aquaculture only.
+NATIONAL_SANKEY_CW = ("Coastal waters", "#63a4d8")
+NATIONAL_SANKEY_EDGES = ('AT', 'RW', 'CW')
+NATIONAL_SANKEY_ROLES = {'AT_in': 'inputs', 'RW_in': 'imports', 'CW_in': 'wild catch',
+                         'AT_out': 'emissions', 'RW_out': 'exports', 'CW_out': 'discharges',
+                         'HY': 'surface water & aquaculture'}
 NATIONAL_SANKEY_HEADS = ['Inputs', 'Primary production', 'Industry & trade', 'Households', 'Residues', '', 'Outputs']
 
 
@@ -593,25 +604,29 @@ def plot_global_sankey_interactive(df_flows, output_dir="output_files/plots"):
 
     df = df_flows[df_flows['year'] >= 1990].copy()
     ends = df['flow_name'].apply(extract_source_target)
-    df['s'] = [e[0].split('.')[0] for e in ends]
-    df['t'] = [e[1].split('.')[0] for e in ends]
-    df = df[(df['s'] != df['t']) & df['s'].isin(SANKEY_POOLS) & df['t'].isin(SANKEY_POOLS)]
+    node_pools = {**SANKEY_POOLS, 'CW': NATIONAL_SANKEY_CW}
+
+    def node_pool(code):
+        return 'CW' if code == 'HY.CW' else code.split('.')[0]
+
+    df['s'] = [node_pool(e[0]) for e in ends]
+    df['t'] = [node_pool(e[1]) for e in ends]
+    df = df[(df['s'] != df['t']) & df['s'].isin(node_pools) & df['t'].isin(node_pools)]
 
     def node_of(code, is_source):
-        pool = code.split('.')[0]
-        return pool + ('_in' if is_source else '_out') if pool in ('AT', 'RW') else pool
+        pool = node_pool(code)
+        return pool + ('_in' if is_source else '_out') if pool in NATIONAL_SANKEY_EDGES else pool
 
-    roles = {'AT_in': 'inputs', 'RW_in': 'imports', 'AT_out': 'emissions', 'RW_out': 'exports'}
-    nodes = {n: {'name': SANKEY_POOLS[n.split('_')[0]][0], 'color': SANKEY_POOLS[n.split('_')[0]][1],
-                 'role': roles.get(n, '')} for col in NATIONAL_SANKEY_COLS for n in col}
+    nodes = {n: {'name': node_pools[n.split('_')[0]][0], 'color': node_pools[n.split('_')[0]][1],
+                 'role': NATIONAL_SANKEY_ROLES.get(n, '')} for col in NATIONAL_SANKEY_COLS for n in col}
     data = {
         'title': 'Sankey diagram of nitrogen flows in Norway',
         'years': years,
         'layout': {'cols': NATIONAL_SANKEY_COLS, 'colHeads': NATIONAL_SANKEY_HEADS,
                    'marginL': 120, 'marginR': 130, 'mainH': 470, 'nodeGap': 16},
         'nodes': nodes,
-        'loopNote': 'Flows that go back to an earlier column (e.g. feed and fertilizer to agriculture, '
-                    'fish catch to industry) are drawn as loops below the diagram.',
+        'loopNote': 'Flows that go back to an earlier column (e.g. feed and fertilizer to agriculture) '
+                    'are drawn as loops below the diagram.',
         'flows': _sankey_flow_records(df, years, node_of, lambda fn, s, t: '-'.join(fn.split('-')[2:]),
                                       "|".join(SANKEY_HIDDEN_KEYWORDS)),
     }
