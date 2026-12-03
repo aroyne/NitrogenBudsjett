@@ -880,6 +880,24 @@ def at_balance(df, years=ANALYSIS_YEARS, species=None, exclude=()):
     return sum_flows(df, inflows, years) - sum_flows(df, outflows, years)
 
 
+def at_nr_net_export(df, years=ANALYSIS_YEARS, include_rw=True, include_n2o=True):
+    """Net export of reactive N (all species except N2) to the atmosphere,
+    kt N/yr: emissions from Norwegian pools minus deposition to them. With
+    include_rw, atmospheric transport is added as seen from Norway: inflow
+    from RW counts as import (minus), outflow to RW as export (plus), so the
+    result equals the AT balance (in - out) with the N2 flows left out.
+    Positive means Norway gives more Nr to the atmosphere than it gets back.
+    N2O is emitted but not deposited, so include_n2o=False shows the balance
+    for the species that are deposited (NH3/RDN and NOx/OXN)."""
+    species = ['RDN', 'OXN'] + (['N2O'] if include_n2o else [])
+    into_at = [f for sp in species for f in _at_flows(df, sp, 'in')]
+    out_of_at = [f for sp in species for f in _at_flows(df, sp, 'out')]
+    if not include_rw:
+        into_at = [f for f in into_at if not f.startswith('RW.RW')]
+        out_of_at = [f for f in out_of_at if 'RW.RW' not in f]
+    return sum_flows(df, into_at, years) - sum_flows(df, out_of_at, years)
+
+
 def deposition_total(df, years=ANALYSIS_YEARS):
     """Total N deposition to all Norwegian land and freshwater classes (kt N/yr)."""
     return sum_flows(df, [f for f in _at_flows(df, direction='out') if '-Deposition-' in f], years)
@@ -1279,6 +1297,10 @@ SERIES = [
     ('deposition_ag', "Deposition to agricultural soil AG.SM (kt N/yr)", lambda d: sum_flows(d, DEPOSITION_SM), True),
     ('bnf_total', "Biological N2 fixation, all pools (kt N/yr)", bnf_total, True),
     ('bnf_share_fs_ol', "Share of biological N2 fixation in FS.OL (%)", lambda d: 100 * sum_flows(d, ['AT.AT-FS.OL-N2 fixation-N2']) / bnf_total(d), True),
+    ('at_nr_net_export_excl_rw', "Net Nr export to the atmosphere, Norwegian emissions minus deposition, excl. RW (kt N/yr)", lambda d: at_nr_net_export(d, include_rw=False), True),
+    ('at_nr_net_export_excl_rw_n2o', "Net Nr export to the atmosphere excl. RW and N2O (kt N/yr)", lambda d: at_nr_net_export(d, include_rw=False, include_n2o=False), True),
+    ('at_nr_net_export', "Net Nr export to the atmosphere incl. RW transport (= AT balance without N2) (kt N/yr)", at_nr_net_export, True),
+    ('at_nr_net_export_excl_n2o', "Net Nr export to the atmosphere incl. RW transport, excl. N2O (kt N/yr)", lambda d: at_nr_net_export(d, include_n2o=False), True),
     ('cross_border_net', "Atmospheric cross-border inflow minus outflow, OXN + RDN (kt N/yr)", cross_border_net_inflow, True),
     ('inflow_coastal', "Inflow to coastal waters, HY.SW to HY.CW (kt N/yr)", lambda d: sum_flows(d, INFLOW_TO_COASTAL_WATERS), True),
     ('aquaculture_production', "Aquaculture production, HY.AC to MP.FP (kt N/yr)", lambda d: sum_flows(d, AQUACULTURE_PRODUCTION), True),
