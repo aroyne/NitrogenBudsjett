@@ -186,7 +186,7 @@ def _new_flow_pages(plot_files):
                       if p['kind'] == 'flow' and p.get('parent') == sibling['parent'])
         new_pages.append({'folder': sibling['folder'], 'file': name, 'title': f[:-len('.png')].replace('_', ' '),
                           'nav_order': nav, 'parent': sibling['parent'], 'kind': 'flow'})
-        print(f"[RAPPORT] Ny strømside uten beskrivelse: {sibling['folder']}/{name}")
+        print(f"[REPORT] New flow page without a description: {sibling['folder']}/{name}")
     return new_pages
 
 
@@ -305,27 +305,27 @@ def format_apa_authors(author_str):
     for auth in raw_authors:
         auth = auth.strip()
         if "," in auth:
-            # Format: Etternavn, Fornavn [Mellomnavn]
+            # Format: Surname, Firstname [Middle name]
             parts = auth.split(",", 1)
             last_name = parts[0].strip()
             first_names = parts[1].strip().split()
-            
-            # Gjør fornavn om til initialer (f.eks. Wilfried -> W.)
+
+            # Turn the first names into initials (e.g. Wilfried -> W.)
             initials = []
             for name in first_names:
-                # Sjekk om det allerede er en initial eller forkortelse
+                # Check whether it is already an initial or abbreviation
                 if name.endswith('.'):
                     initials.append(name)
                 else:
                     initials.append(f"{name[0]}.")
-            
+
             initials_str = " ".join(initials)
             formatted_names.append(f"{last_name}, {initials_str}")
         else:
-            # Fallback hvis navnet ikke har komma (f.eks. organisasjoner som NIBIO)
+            # Fallback if the name has no comma (e.g. organisations such as NIBIO)
             formatted_names.append(auth)
-            
-    # Sett sammen navnene i henhold til APA7-regler for lister
+
+    # Assemble the names according to APA7 rules for lists
     num_authors = len(formatted_names)
     if num_authors == 1:
         return formatted_names[0]
@@ -333,7 +333,7 @@ def format_apa_authors(author_str):
         # APA7 also puts a comma before & for two authors
         return f"{formatted_names[0]}, & {formatted_names[1]}"
     else:
-        # APA7 bruker komma før og-tegnet (&) ved 3 eller flere forfattere
+        # APA7 puts a comma before the ampersand (&) for 3 or more authors
         all_but_last = ", ".join(formatted_names[:-1])
         return f"{all_but_last}, & {formatted_names[-1]}"
     
@@ -342,14 +342,14 @@ def get_short_author(raw_author_str):
     if not raw_author_str or raw_author_str == 'Unknown':
         return 'Unknown'
     
-    # Splitter på " and " for å isolere hver forfatter
+    # Split on " and " to isolate each author
     authors = raw_author_str.split(" and ")
     last_names = []
     
     for auth in authors:
         auth = auth.strip()
         if "," in auth:
-            # Hvis 'Etternavn, Fornavn', hent det som står før komma
+            # If 'Surname, Firstname', take the part before the comma
             last_names.append(auth.split(",")[0].strip())
         else:
             # Every personal author in library.bib uses "Etternavn, Fornavn"
@@ -358,7 +358,7 @@ def get_short_author(raw_author_str):
             # must be kept whole rather than reduced to its last word.
             last_names.append(auth.strip())
             
-    # Formater i henhold til antall forfattere (APA7 i tekst)
+    # Format according to the number of authors (APA7 in-text)
     if len(last_names) == 1:
         return last_names[0]
     elif len(last_names) == 2:
@@ -389,7 +389,7 @@ def fix_all_citations_in_folder(paths, bib_filename):
     and other hand-written Markdown.
     """
     if not os.path.exists(bib_filename):
-        print(f"Bib-fil ikke funnet: {bib_filename}")
+        print(f"Bib file not found: {bib_filename}")
         return
 
     # 1. Pars .bib-filen (utvidet for APA7 detaljer)
@@ -415,8 +415,8 @@ def fix_all_citations_in_folder(paths, bib_filename):
                 if key in ['url', 'doi']:
                     val = val.rstrip(']')
                 else:
-                    # BibTeX bruker ofte {Ord}-beskyttelse rundt enkeltord inni verdien
-                    # (for å bevare stor forbokstav); disse skal aldri vises til leseren.
+                    # BibTeX often uses {Word} protection around individual words in the
+                    # value (to preserve a capital letter); these should never be shown to the reader.
                     val = val.replace('{', '').replace('}', '')
                 
                 if key in ['author', 'year', 'title', 'journal', 'booktitle', 'publisher', 'institution', 'type', 'url', 'doi', 'volume', 'number', 'pages']:
@@ -452,7 +452,7 @@ def fix_all_citations_in_folder(paths, bib_filename):
         for key in keys:
             if key in references_dict:
                 author = references_dict[key].get('author', 'Unknown')
-                short_author = get_short_author(author)  # Bruker ny logikk her
+                short_author = get_short_author(author)
                 year = references_dict[key].get('year', 'n.d.')
                 parts.append(f"{short_author} ({year})")
             else:
@@ -460,7 +460,7 @@ def fix_all_citations_in_folder(paths, bib_filename):
         return ", ".join(parts) + f"<!--cite:{','.join(keys)}-->"
 
 
-    # 2. Gå igjennom alle filer
+    # 2. Walk through all files
     def _walk(paths):
         for path in paths:
             if os.path.isfile(path):
@@ -512,13 +512,13 @@ def fix_all_citations_in_folder(paths, bib_filename):
                             doi = entry.get('doi', '')
                             url = entry.get('url', '')
                             
-                            # 1. Forfatter (År). The empty span is the target of the
+                            # 1. Author (Year). The empty span is the target of the
                             # citation links made in _includes/head_custom.html.
                             anchor = (f'<span id="ref-{key}" data-cite="{html.escape(get_short_author(raw_author))}" '
                                       f'data-year="{html.escape(year)}"></span>')
                             ref_str = f"* {anchor}{author} ({year})."
                             
-                            # 2. Tittel på artikkelen (Vanlig tekst i APA7 hvis journal er oppgitt)
+                            # 2. Article title (plain text in APA7 if a journal is given)
                             if journal:
                                 ref_str += f" {title}."
                             else:
@@ -534,33 +534,33 @@ def fix_all_citations_in_folder(paths, bib_filename):
                                 if institution and institution != raw_author:
                                     ref_str += f" {institution}."
                             
-                            # 3. Journal, Volum(Issue), Sider
+                            # 3. Journal, Volume(Issue), Pages
                             if journal:
                                 journal_clean = journal.replace(r'\&', '&')
-                                # Journal og Volum skal være i kursiv: *Journal, Volum*
+                                # Journal and volume are italicised: *Journal, Volume*
                                 if volume:
                                     ref_str += f" *{journal_clean}, {volume}*"
                                 else:
                                     ref_str += f" *{journal_clean}*"
-                                
-                                # Issue/Number skal stå i vanlige parenteser rett bak volumet (ikke kursiv)
+
+                                # Issue/Number goes in plain parentheses right after the volume (not italic)
                                 if number:
                                     ref_str += f"({number})"
-                                    
-                                # Sidetall legges til på slutten, separert med komma
+
+                                # Page numbers are added at the end, separated by a comma
                                 if pages:
-                                    # Erstatt eventuelle LaTeX-bindestreker (--) med vanlig bindestrek
+                                    # Replace any LaTeX en-dashes (--) with a plain hyphen
                                     pages_clean = pages.replace('--', '-')
                                     ref_str += f", {pages_clean}."
                                 else:
                                     ref_str += "."
-                                
-                            # 4. Lenke-håndtering (Klikkbare Markdown-lenker for GitHub Pages)
+
+                            # 4. Link handling (clickable Markdown links for GitHub Pages)
                             if doi:
-                                # Vask doi-strengen for vanlige formateringsfeil fra .bib
+                                # Clean the doi string of common formatting errors from .bib
                                 doi_clean = doi.lower().replace("doi.org/", "").replace("https://", "").replace("http://", "")
                                 doi_url = f"https://doi.org/{doi_clean}"
-                                # APA7 anbefaler å vise hele URL-en som klikkbar lenke
+                                # APA7 recommends showing the full URL as a clickable link
                                 ref_str += f" [{doi_url}]({doi_url})"
                             elif url:
                                 ref_str += f" {_short_link(url)}"
@@ -575,7 +575,7 @@ def fix_all_citations_in_folder(paths, bib_filename):
 
                     
 # ==============================================================================
-# SPESIFIKKE FUNKSJONER FOR HVER ENKELT POOL
+# POOL-SPECIFIC FUNCTIONS
 # ==============================================================================
 
 FORMULA_RE = re.compile(r"(?<![\w.\-#=])(N2O|N2|NOx|NHx|NH3|NH4|NO2|NO3|CO2|CH4)(?!\w)")
@@ -670,7 +670,7 @@ def build_landing_page(output_filename, current_date_str, bib_filename, target_f
                     '});</script>\n\n')
             f.write("---\n\n")
         else:
-            # Fallback-tekst hvis man bygger en statisk PDF via Pandoc
+            # Fallback text when building a static PDF via Pandoc
             f.write("> **Note on Interactive Content:** Interactive, animated Sankey diagrams showing the "
                     "evolution of national nitrogen flows are available in the web-based "
                     "version of this report.\n\n")
@@ -689,31 +689,31 @@ def build_landing_page(output_filename, current_date_str, bib_filename, target_f
 
 def generate_github_pages_report(plot_dir='output_files/plots', output_filename='index.md', bib_filename='library.bib', target_format='html'):
     if not os.path.exists(plot_dir):
-        print(f"[INFO] Fant ikke mappen '{plot_dir}'. Rapporten ble ikke laget.")
+        print(f"[INFO] Could not find the folder '{plot_dir}'. The report was not generated.")
         return
 
     plot_files = sorted([f for f in os.listdir(plot_dir) if f.endswith('.png') or f.endswith('.html')])
     if not plot_files:
-        print(f"[INFO] Ingen plot-filer funnet i '{plot_dir}'.")
+        print(f"[INFO] No plot files found in '{plot_dir}'.")
         return
 
     current_date_str = datetime.now().strftime("%B %d, %Y")
 
-    print("[RAPPORT] Sletter gamle midlertidige filer fra pool-mappene for å unngå rot...")
+    print("[REPORT] Deleting old temporary files from the pool folders to avoid clutter...")
     for f_old in os.listdir('.'):
         if (f_old.startswith("flow_") or f_old.startswith("pool_") or f_old.startswith("subpool_")) and f_old.endswith(".md"):
             os.remove(f_old)
 
-    print("[RAPPORT] Bygger hierarkisk dokumentasjonsportal med egne pool-mapper...")
+    print("[REPORT] Building hierarchical documentation portal with separate pool folders...")
     build_landing_page(output_filename, current_date_str, bib_filename)
     write_pages(plot_files, plot_dir, bib_filename, target_format)
 
     # Resolve citations and rebuild References on the generated pages only.
-    print("[RAPPORT] Konverterer LaTeX-siteringer til ren tekst...")
+    print("[REPORT] Converting LaTeX citations to plain text...")
     fix_all_citations_in_folder(POOL_FOLDERS + [output_filename], bib_filename)
     subscript_formulas_in_pages(POOL_FOLDERS + [output_filename])
 
-    print("[RAPPORT] Portalbygging fullført suksessfullt!")
+    print("[REPORT] Portal build completed successfully!")
 
 # You can merge and convert the generated Markdown files into a finished PDF
 # by running the following in the terminal:

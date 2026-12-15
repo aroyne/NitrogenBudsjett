@@ -44,7 +44,6 @@ def execute_calculations_pr(preloaded_data, current_params, dataset_noise, curre
     _add_ag_biologically_treated_organic_waste_mc(results, preloaded_data, current_params, dataset_noise)
     _add_wastewater_from_landfills_mc(results, preloaded_data, current_params, dataset_noise)
     _add_hs_biologically_treated_organic_waste_mc(results, preloaded_data, current_params, dataset_noise)
-    # _add_biofuels_production_wastewater_mc(results, preloaded_data, current_params, dataset_noise)
     _add_so_NOx_emissions_mc(results, preloaded_data, current_params, dataset_noise)
     _add_so_NH3_emissions_mc(results, preloaded_data, current_params, dataset_noise)
     _add_so_N2O_emissions_mc(results, preloaded_data, current_params, dataset_noise)
@@ -546,117 +545,8 @@ def _add_so_leaching_mc(results, preloaded_data, current_params, dataset_noise):
 
     missing_years = EXPECTED_YEARS - collected_years
     report_missing_years(flow_code, missing_years, results)
-    
 
-# def _add_biofuels_production_wastewater_mc(results, preloaded_data, current_params, dataset_noise):
-#     flow_code = 'PR.SO-PR.WW-Biofuels production wastewater-Nmix'
-#     collected_years = set()
-    
-#     noise_biogass = float(dataset_noise['Biogass'])
-#     noise_10513   = float(dataset_noise['10513'])
-#     noise_12359   = float(dataset_noise['12359'])
 
-#     paper_N    = float(current_params.waste_N_frac("paper"))
-#     plastic_N  = float(current_params.waste_N_frac("plastic"))
-#     wood_N     = float(current_params.waste_N_frac("wood"))
-#     textile_N  = float(current_params.waste_N_frac("textiles"))
-#     wet_N      = float(current_params.waste_N_frac("wet_organic"))
-#     sludge_N   = float(current_params.waste_N_frac("sludge"))
-#     other_N    = float(current_params.waste_N_frac("other_materials"))
-#     haz_N      = float(current_params.waste_N_frac("hazardous"))
-#     contam_N   = float(current_params.waste_N_frac("contaminated_masses"))
-#     mixed_N    = float(current_params.waste_N_frac("mixed_waste"))
-#     rubber_N   = float(current_params.waste_N_frac("rubber"))
-#     park_N     = float(current_params.waste_N_frac("park_garden"))
-    
-#     manure_N    = float(current_params.get("manure_N_frac"))
-#     fish_N      = float(current_params.get("animal_waste_N_frac"))
-#     loss_factor = float(current_params.get("digestate_loss_fraction"))
-
-#     df_manure = preloaded_data.get('biogass_manure')
-        
-#     year_values_manure = {}
-#     for r in range(2, 14):
-#         try:
-#             year = int(float(str(df_manure.iloc[r, 3]).strip())) 
-#             val_raw = float(df_manure.iloc[r, 7])                
-#             year_values_manure[year] = (val_raw / 1000.0) * manure_N * noise_biogass
-#         except (ValueError, TypeError, IndexError):
-#             continue
-
-#     df_fish = preloaded_data.get('ssb_waste_12359')
-        
-#     year_values_fish = {}
-#     for col in range(3, df_fish.shape[1]):
-#         try:
-#             year_val = str(df_fish.iloc[2, col]).strip() 
-#             if not year_val.replace('.0', '').isdigit():
-#                 continue
-#             year = int(float(year_val))
-#             val_raw = float(df_fish.iloc[28, col])
-#             year_values_fish[year] = val_raw * fish_N * noise_12359
-#         except (ValueError, TypeError, IndexError):
-#             continue
-
-#     df_10513 = preloaded_data.get('ssb_waste_10513')
-
-#     final_values = {}
-
-#     for col in range(1, 110, 9):
-#         if col >= df_10513.shape[1]:
-#             break
-            
-#         cell_year = str(df_10513.iloc[3, col]).strip() 
-#         if cell_year.replace('.0', '').isdigit():
-#             year = int(float(cell_year))
-#             collected_years.add(year)
-            
-#             try:
-#                 v_10513 = 0.0
-#                 v_10513 += float(df_10513.iloc[6, col + 2]) * wet_N       
-#                 v_10513 += float(df_10513.iloc[7, col + 2]) * park_N      
-#                 v_10513 += float(df_10513.iloc[8, col + 2]) * wood_N      
-#                 v_10513 += float(df_10513.iloc[9, col + 2]) * sludge_N    
-#                 v_10513 += float(df_10513.iloc[10, col + 2]) * paper_N    
-#                 v_10513 += float(df_10513.iloc[16, col + 2]) * plastic_N  
-#                 v_10513 += float(df_10513.iloc[17, col + 2]) * rubber_N   
-#                 v_10513 += float(df_10513.iloc[18, col + 2]) * textile_N  
-#                 v_10513 += float(df_10513.iloc[21, col + 2]) * haz_N      
-#                 v_10513 += float(df_10513.iloc[22, col + 2]) * mixed_N    
-#                 v_10513 += float(df_10513.iloc[23, col + 2]) * other_N    
-#                 v_10513 += float(df_10513.iloc[24, col + 2]) * contam_N   
-                
-#                 value = v_10513 * noise_10513
-                
-#                 if year > 2012:
-#                     value += year_values_manure.get(year, 0.0)
-                    
-#                 if year > 2016:
-#                     value += year_values_fish.get(year, 0.0)
-                
-#                 final_values[year] = value * loss_factor
-                
-#             except (ValueError, TypeError, IndexError):
-#                 final_values[year] = 0.0
-
-#     for year in range(1984, 2012):
-#         collected_years.add(year)
-#         final_values[year] = 0.0
-
-#     for year in sorted(final_values.keys()):
-#         val = final_values[year]
-        
-#         results.append({
-#             'flow_name': flow_code,
-#             'year': year,
-#             'value': val,
-#             'comment': 'ok' if year >= 2012 else 'Satt til 0 før 2012',
-#             'data_sources': 'SSB, Landbruksdirektoratet, Biogass Norge' if year >= 2012 else 'Ingen data før 2012'
-#         })
-
-#     missing_years = EXPECTED_YEARS - collected_years
-#     report_missing_years(flow_code, missing_years, results)
-    
 def _add_so_NOx_emissions_mc(results, preloaded_data, current_params, dataset_noise):
     flow_code = 'PR.SO-AT.AT-Emissions-NOx'
     collected_years = set()
@@ -929,8 +819,8 @@ def _add_hs_sewage_sludge_fertilizer_mc(results, preloaded_data, current_params,
             continue
         year = int(year_val)
             
-        val_green = df_modern.iloc[5, col_idx] # Radindeks 5 (Grøntareal)
-        val_soil = df_modern.iloc[6, col_idx]  # Radindeks 6 (Jordprodusent)
+        val_green = df_modern.iloc[5, col_idx] # Row index 5 (Grøntareal)
+        val_soil = df_modern.iloc[6, col_idx]  # Row index 6 (Jordprodusent)
         
         if (val_green is None or pd.isna(val_green)) and (val_soil is None or pd.isna(val_soil)):
             continue
@@ -968,7 +858,7 @@ def _add_hs_sewage_sludge_fertilizer_mc(results, preloaded_data, current_params,
         raw_tonnage = float(raw_val)
         perturbed_tonnage = raw_tonnage*dataset_noise.factor('historical_waste', year)
         
-        share = float(df_hist.iloc[r, 2]) / 100  # Kolonne indeks 2 er 'grøntareal %'
+        share = float(df_hist.iloc[r, 2]) / 100  # Column index 2 is 'grøntareal %'
         value = perturbed_tonnage * share * N_content  
         
         results.append({
@@ -1091,7 +981,7 @@ def _add_sewage_sludge_landfill_mc(results, preloaded_data, current_params, data
 
     # 1. 2002-2024
     data_sources = 'SSB table 05279'
-    # Det opprinnelige skriptet stoppet på kolonne 26 i Excel (tilsvarer indeks 25 her)
+    # The 2002-2024 data runs up to Excel column 26 (index 25 here)
     for col_idx in range(2, min(25, len(df_modern.columns))):
         year_val = df_modern.iloc[2, col_idx]
         if year_val is None or pd.isna(year_val):

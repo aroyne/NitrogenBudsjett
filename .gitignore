@@ -183,7 +183,7 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 
-# --- SENSITIVE DATAfiler (Egendefinert for nitrogenmodellen) ---
+# --- Sensitive data files (custom for the nitrogen model) ---
 data_files/
 *.xlsx
 *.xls
@@ -201,17 +201,22 @@ data_files/
 # categories used by the Sankey diagrams; main_mc.py writes the results into it.
 !/Report.xlsx
 
-# Litteratur (lokal mappe, ikke synces)
+# The entries below are part of the private "article layer" that lives in a
+# separate repository (see the project notes). They are kept here for now so the
+# local copies are not committed by accident; remove them once the files have
+# been moved out of this repository.
+
+# Literature (local folder, not synced)
 litteratur/
 
-# Claude-tekst (lokal mappe, ikke synces)
+# Working notes (local folder, not synced)
 claude_tekst/
 
-# Claude-instruks for kodegjennomgang (lokal, ikke synces)
+# Local working instructions (not synced)
 CLAUDE.md
 
-# Print-figurer til artikkelen (lokal mappe, ikke synces)
+# Print figures for the article (local folder, not synced)
 article_figures/
 
-# Artikkelmanus (lokal fil, ikke synces)
+# Article manuscript (local file, not synced)
 Artikkelmanus.docx

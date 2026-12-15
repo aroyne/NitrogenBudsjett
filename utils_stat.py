@@ -43,9 +43,9 @@ def _mark_breaks_mpl(ax, key):
 
 def plot_pool_balance_interactive(df_flows, pool_code, net_interval, output_dir="output_files/plots"):
     """
-    Genererer et INTERAKTIVT og RESPONSIVT balansediagram (HTML) for en spesifikk pool eller subpool.
-    Inngående strømmer stables oppover (positive), utgående strømmer stables nedover (negative).
-    Viser KUN info for strømmen musen er nærmest.
+    Generate an INTERACTIVE and RESPONSIVE balance diagram (HTML) for a specific pool or subpool.
+    Inflows are stacked upward (positive), outflows downward (negative).
+    Shows info ONLY for the flow nearest the mouse.
 
     net_interval: (lower, upper) Series by year, the 2.5-97.5 percentiles of
     the pool's net balance computed within each MC iteration (see
@@ -53,18 +53,18 @@ def plot_pool_balance_interactive(df_flows, pool_code, net_interval, output_dir=
     """
     os.makedirs(output_dir, exist_ok=True)
     
-    # 1. Filtrer ut inngående og utgående strømmer for denne poolen
+    # 1. Filter out the inflows and outflows for this pool
     df_in = df_flows[df_flows['target'].str.startswith(pool_code, na=False)]
     df_out = df_flows[df_flows['source'].str.startswith(pool_code, na=False)]
-    
+
     if df_in.empty and df_out.empty:
-        print(f"[WARN] Ingen data funnet for pool-balanse: {pool_code}")
+        print(f"[WARN] No data found for pool balance: {pool_code}")
         return None
 
-    # Sørg for at alle årstall er synkronisert
+    # Make sure all years are synchronised
     all_years = sorted(list(set(df_flows['year'])))
-    
-    # Grupper per år og fullt flomnavn
+
+    # Group by year and full flow name
     df_in_grouped = df_in.groupby(['year', 'flow_name'])['value'].sum().unstack(fill_value=0).reindex(all_years, fill_value=0)
     df_out_grouped = df_out.groupby(['year', 'flow_name'])['value'].sum().unstack(fill_value=0).reindex(all_years, fill_value=0)
     
@@ -75,7 +75,7 @@ def plot_pool_balance_interactive(df_flows, pool_code, net_interval, output_dir=
     # Opprett tom Plotly-figur
     fig = go.Figure()
 
-    # --- 2. STACK INNGÅENDE STRØMMER (Positive) ---
+    # --- 2. STACK INFLOWS (positive) ---
     for col in df_in_grouped.columns:
         fig.add_trace(go.Scatter(
             x=all_years,
@@ -86,15 +86,15 @@ def plot_pool_balance_interactive(df_flows, pool_code, net_interval, output_dir=
             groupnorm='',      
             hovertemplate=(
                 f"<b>IN: {col}</b><br>" +
-                "År: %{x}<br>" +
-                "Verdi: %{y:.3f} kt N/year<br>" +
-                "<extra></extra>"  
+                "Year: %{x}<br>" +
+                "Value: %{y:.3f} kt N/year<br>" +
+                "<extra></extra>"
             ),
-            legendgroup="Inngående",
+            legendgroup="Inflow",
             legendgrouptitle_text="══ SYSTEM INFLOW ══"
         ))
 
-    # --- 3. STACK UTGÅENDE STRØMMER (Negative) ---
+    # --- 3. STACK OUTFLOWS (negative) ---
     for col in df_out_grouped.columns:
         fig.add_trace(go.Scatter(
             x=all_years,
@@ -104,16 +104,16 @@ def plot_pool_balance_interactive(df_flows, pool_code, net_interval, output_dir=
             stackgroup='two',  
             hovertemplate=(
                 f"<b>OUT: {col}</b><br>" +
-                "År: %{x}<br>" +
-                "Verdi: %{text:.3f} kt N/year<br>" + 
+                "Year: %{x}<br>" +
+                "Value: %{text:.3f} kt N/year<br>" +
                 "<extra></extra>"
             ),
-            text=df_out_grouped[col], 
-            legendgroup="Utgående",
+            text=df_out_grouped[col],
+            legendgroup="Outflow",
             legendgrouptitle_text="══ SYSTEM OUTFLOW ══"
         ))
 
-    # --- 4. USIKKERHETSBÅND ---
+    # --- 4. UNCERTAINTY BAND ---
     fig.add_trace(go.Scatter(
         x=all_years,
         y=band_hi,
@@ -131,26 +131,26 @@ def plot_pool_balance_interactive(df_flows, pool_code, net_interval, output_dir=
         fillcolor='rgba(0, 0, 0, 0.12)',
         name='95% interval (MC)',
         hoverinfo='skip',
-        legendgroup="Netto",
+        legendgroup="Net",
         legendgrouptitle_text="══ NET BALANCE ══"
     ))
 
-    # --- 5. NETTO BALANSELINJE ---
+    # --- 5. NET BALANCE LINE ---
     fig.add_trace(go.Scatter(
         x=all_years,
         y=net_balance,
         mode='lines',
         line=dict(color='black', width=3),
-        name='Net Balance (Inn - Ut)',
+        name='Net Balance (In - Out)',
         hovertemplate=(
             "<b>Net Balance</b><br>" +
-            "År: %{x}<br>" +
-            "Netto: %{y:.3f} kt N/year<br>" +
+            "Year: %{x}<br>" +
+            "Net: %{y:.3f} kt N/year<br>" +
             "95% interval: %{customdata[0]:.3f} – %{customdata[1]:.3f}<br>" +
             "<extra></extra>"
         ),
         customdata=np.stack([band_lo.values, band_hi.values], axis=-1),
-        legendgroup="Netto"
+        legendgroup="Net"
     ))
 
     # --- 6. LAYOUT OG STYLING ---
@@ -183,7 +183,7 @@ def plot_pool_balance_interactive(df_flows, pool_code, net_interval, output_dir=
         plot_bgcolor='white',
         paper_bgcolor='white',
         legend=dict(
-            x=1.02, # Plassert rett utenfor plottet
+            x=1.02, # Placed just outside the plot
             y=1.0,
             xanchor='left',
             yanchor='top',
@@ -200,7 +200,7 @@ def plot_pool_balance_interactive(df_flows, pool_code, net_interval, output_dir=
     filepath = os.path.join(output_dir, plot_filename)
     fig.write_html(filepath, include_plotlyjs='cdn', default_width='100%')
     
-    print(f"[INFO] Interaktivt balanseplott generert for {pool_code} -> {filepath}")
+    print(f"[INFO] Interactive balance plot generated for {pool_code} -> {filepath}")
     return plot_filename
 
 
@@ -299,10 +299,10 @@ def plot_flow_timeseries_interactive(df_flow, flow_name, population, output_dir=
 
 def plot_pool_balance(df_flows, pool_code, net_interval, output_dir="output_files/plots"):
     """
-    Genererer et balansediagram for en spesifikk pool eller subpool.
-    Deler legenden inn i to ryddige blokker: "Inngående strømmer" og "Utgående strømmer",
-    og viser den fulle flomkoden (flow_name) for hver strøm.
-    Rekkefølgen i legendene matcher stablingen i plottet (visuelt ovenfra og ned).
+    Generate a balance diagram for a specific pool or subpool.
+    Splits the legend into two tidy blocks: "inflows" and "outflows",
+    and shows the full flow code (flow_name) for each flow.
+    The order in the legends matches the stacking in the plot (visually top to bottom).
 
     net_interval: (lower, upper) Series by year, the 2.5-97.5 percentiles of
     the pool's net balance computed within each MC iteration (see
@@ -310,89 +310,89 @@ def plot_pool_balance(df_flows, pool_code, net_interval, output_dir="output_file
     """
     os.makedirs(output_dir, exist_ok=True)
 
-    # 1. Filtrer ut inngående og utgående strømmer for denne poolen
+    # 1. Filter out the inflows and outflows for this pool
     df_in = df_flows[df_flows['target'].str.startswith(pool_code, na=False)]
     df_out = df_flows[df_flows['source'].str.startswith(pool_code, na=False)]
-    
+
     if df_in.empty and df_out.empty:
-        print(f"[WARN] Ingen data funnet for pool-balanse: {pool_code}")
+        print(f"[WARN] No data found for pool balance: {pool_code}")
         return None
 
-    # 2. Grupper per år og fullt flomnavn (flow_name) for stacking
+    # 2. Group by year and full flow name (flow_name) for stacking
     df_in_grouped = df_in.groupby(['year', 'flow_name'])['value'].sum().unstack(fill_value=0)
     df_out_grouped = df_out.groupby(['year', 'flow_name'])['value'].sum().unstack(fill_value=0)
-    
-    # Sørg for at alle årstall er synkronisert (1984-2025)
+
+    # Make sure all years are synchronised (1984-2025)
     all_years = sorted(list(set(df_flows['year'])))
     df_in_grouped = df_in_grouped.reindex(all_years, fill_value=0)
     df_out_grouped = df_out_grouped.reindex(all_years, fill_value=0)
 
-    # 3. Beregn netto balanse og usikkerhetsbåndet
+    # 3. Compute the net balance and the uncertainty band
     total_in = df_in_grouped.sum(axis=1)
     total_out = df_out_grouped.sum(axis=1)
     net_balance = total_in - total_out
     band_lo = net_interval[0].reindex(all_years)
     band_hi = net_interval[1].reindex(all_years)
 
-    # 4. Plottingen
+    # 4. Plotting
     fig, ax = plt.subplots(figsize=(11, 6), dpi=300)
-    
-    # Lagre plot-objekter (handles) for å kunne bygge legendene manuelt etterpå
+
+    # Store plot handles so the legends can be built manually afterwards
     in_handles = []
     out_handles = []
-    
-    # Stack inngående (Positive verdier)
+
+    # Stack inflows (positive values)
     if not df_in_grouped.empty:
-        # stackplot returnerer en liste med PolyCollection-objekter (ett for hvert lag)
+        # stackplot returns a list of PolyCollection objects (one per layer)
         polys_in = ax.stackplot(all_years, df_in_grouped.values.T, alpha=0.7)
         in_handles = list(polys_in)
-    
-    # Stack utgående (Negative verdier)
+
+    # Stack outflows (negative values)
     if not df_out_grouped.empty:
         polys_out = ax.stackplot(all_years, (-df_out_grouped).values.T, alpha=0.7)
         out_handles = list(polys_out)
-    
-    # Tegn den svarte balanselinjen og usikkerhetsbåndet
+
+    # Draw the black balance line and the uncertainty band
     line_balance, = ax.plot(all_years, net_balance, color='black', linewidth=2, zorder=5)
-    poly_unc = ax.fill_between(all_years, band_lo, band_hi, 
+    poly_unc = ax.fill_between(all_years, band_lo, band_hi,
                                color='black', alpha=0.12, zorder=4, linestyle='--')
-    
-    # Styling av akser
+
+    # Axis styling
     ax.axhline(0, color='gray', linestyle='-', linewidth=0.8, zorder=3)
     ax.set_title(f"Mass Balance Overview: {pool_code}", fontsize=12, fontweight='bold', loc='left')
     ax.set_xlabel("Year", fontsize=10)
     ax.set_ylabel("Nitrogen Flow (kt N / year)", fontsize=10)
     
-    # --- AKSEBEGRENSNINGER ---
+    # --- AXIS LIMITS ---
     ax.set_xlim(1990, 2024)
     custom_ticks = list(np.arange(1990, 2021, 5)) + [2024]
     ax.set_xticks(custom_ticks)
     ax.grid(True, linestyle='--', alpha=0.4)
 
     # ========================================================
-    # AVANSERT LEGEND-HÅNDTERING MED KORREKT VISUELL REKKEFØLGE
+    # ADVANCED LEGEND HANDLING WITH CORRECT VISUAL ORDER
     # ========================================================
-    
-    # 1. Hent de opprinnelige merkelappene kronologisk fra DataFrame-kolonnene
+
+    # 1. Get the original labels in chronological order from the DataFrame columns
     in_labels = list(df_in_grouped.columns)
     out_labels = list(df_out_grouped.columns)
-    
-    # Sortering for Inngående (Positive):
-    # Siste kolonne ligger øverst i plottet, så vi reverserer listene 
-    # for å få den øverst i den øverste legend-blokken.
+
+    # Ordering for inflows (positive):
+    # The last column is at the top of the plot, so we reverse the lists
+    # to put it at the top of the upper legend block.
     in_handles_sorted = list(reversed(in_handles))
     in_labels_sorted = list(reversed(in_labels))
-    
-    # Sortering for Utgående (Negative):
-    # Siste kolonne pushes lengst NED i plottet (bort fra 0). 
-    # Ved å beholde den opprinnelige rekkefølgen havner den også nederst i legend-blokken.
+
+    # Ordering for outflows (negative):
+    # The last column is pushed furthest DOWN in the plot (away from 0).
+    # Keeping the original order puts it at the bottom of the legend block too.
     out_handles_sorted = out_handles
     out_labels_sorted = out_labels
-    
-    # 2. Opprett den første legenden for INNGÅENDE (øverst til høyre)
-    # Vi inkluderer Net Balance og Uncertainty øverst i denne blokken
+
+    # 2. Create the first legend for INFLOWS (top right)
+    # We include Net Balance and Uncertainty at the top of this block
     top_handles = [line_balance, poly_unc] + in_handles_sorted
-    top_labels = ['Net Balance (Inn - Ut)', '95% interval (MC)'] + in_labels_sorted
+    top_labels = ['Net Balance (In - Out)', '95% interval (MC)'] + in_labels_sorted
     
     legend_in = ax.legend(
         top_handles, 
@@ -407,9 +407,9 @@ def plot_pool_balance(df_flows, pool_code, net_interval, output_dir="output_file
     legend_in._legend_box.align = "left"
     ax.add_artist(legend_in)
     
-    # 3. Opprett den andre legenden for UTGÅENDE (plassert under den første)
+    # 3. Create the second legend for OUTFLOWS (placed below the first)
     if out_handles_sorted:
-        # Dynamisk plassering basert på antall inngående strømmer
+        # Dynamic placement based on the number of inflows
         approx_offset = max(0.0, 0.55 - (len(in_labels) * 0.03))
         
         legend_out = ax.legend(
@@ -427,13 +427,13 @@ def plot_pool_balance(df_flows, pool_code, net_interval, output_dir="output_file
     _mark_breaks_mpl(ax, pool_code)
     plt.tight_layout()
     
-    # Lagre filen
+    # Save the file
     plot_filename = f"balance_{pool_code.replace('.', '_')}.png"
     filepath = os.path.join(output_dir, plot_filename)
     plt.savefig(filepath, bbox_inches='tight')
     plt.close()
-    
-    print(f"[INFO] Balanseplott generert for {pool_code} -> {filepath}")
+
+    print(f"[INFO] Balance plot generated for {pool_code} -> {filepath}")
     return plot_filename
 
 SANKEY_SPECIES_COLORS = {
@@ -584,7 +584,7 @@ def _write_sankey_page(data, filename, output_dir):
     out_path = os.path.join(output_dir, filename)
     with open(out_path, 'w', encoding='utf-8') as fh:
         fh.write(html)
-    print(f"[SUCCESS] Sankey-diagram generert -> {out_path}")
+    print(f"[SUCCESS] Sankey diagram generated -> {out_path}")
     return filename
 
 
@@ -786,8 +786,7 @@ def process_and_export_mc_results(all_records):
 
     print("\n" + "="*60)
     print("[STATISTICS] Starting statistical analysis of MC results...")
-    print(f"[DEBUG] Processing run at: {current_time_str}")
-    
+
     # 1. Convert to DataFrame and clean data types
     df_all = pd.DataFrame(all_records)
     df_all['value'] = pd.to_numeric(df_all['value'], errors='coerce')
@@ -952,7 +951,7 @@ def process_and_export_mc_results(all_records):
         plot_flow_timeseries_interactive(df_flow, flow, population, output_dir=plot_dir)
 
     # ========================================================
-    # INTEGRASJON: GENERERING AV BALANSEPLOTT FOR POOLER
+    # INTEGRATION: GENERATION OF BALANCE PLOTS FOR POOLS
     # ========================================================
     print("\n[PLOTTING] Preparing mass balance datasets for pools and subpools...")
     
@@ -1000,16 +999,16 @@ def process_and_export_mc_results(all_records):
         # Lag en kopi av dataene for denne spesifikke iterasjonen
         df_temppool = df_balance_input.copy()
         
-        # Hvis vi plotter en hovedpool (f.eks. 'AG' eller 'HY' uten punktum)
+        # If plotting a main pool (e.g. 'AG' or 'HY' without a period)
         if '.' not in pool:
-            # Endre source/target til å bare være hovedkoden (før punktum)
+            # Reduce source/target to just the main code (before the period)
             df_temppool['source_main'] = df_temppool['source'].apply(lambda x: x.split('.')[0])
             df_temppool['target_main'] = df_temppool['target'].apply(lambda x: x.split('.')[0])
-            
-            # Filtrer ut interne strømmer (f.eks. AG.MM til AG.SM blir intern for AG og skal bort)
+
+            # Filter out internal flows (e.g. AG.MM to AG.SM is internal to AG and dropped)
             df_temppool = df_temppool[df_temppool['source_main'] != df_temppool['target_main']]
-            
-            # Forbered kolonner for plottefunksjonen slik at startswith(pool) fungerer
+
+            # Prepare columns for the plotting function so that startswith(pool) works
             df_temppool['source'] = df_temppool['source_main']
             df_temppool['target'] = df_temppool['target_main']
             

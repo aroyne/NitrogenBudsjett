@@ -85,18 +85,18 @@ def write_mc_flows_to_international_report(summary_df):
     using the exact column layout of the '2a. Database N flows' sheet.
     """
     if not os.path.exists(REPORT_PATH):
-        print(f"[INFO] Fant ikke Excel-malen på '{REPORT_PATH}'. Hopper over offisiell rapportering.")
+        print(f"[INFO] Could not find the Excel template at '{REPORT_PATH}'. Skipping official reporting.")
         return
 
-    print(f"[EXCEL] Åpner offisiell rapporteringsmal: {REPORT_PATH}...")
+    print(f"[EXCEL] Opening official reporting template: {REPORT_PATH}...")
     workbook = openpyxl.load_workbook(REPORT_PATH)
 
     if SHEET_NAME not in workbook.sheetnames:
-        print(f"[ALARM] Fant ikke fanen '{SHEET_NAME}' i Excel-arket. Avbryter skriving.")
+        print(f"[ERROR] Could not find the sheet '{SHEET_NAME}' in the Excel file. Aborting write.")
         return
 
     sheet = workbook[SHEET_NAME]
-    print("[EXCEL] Skriver oppdaterte MC-resultater (sentralverdi og usikkerhet) til Excel-databasen...")
+    print("[EXCEL] Writing updated MC results (central value and uncertainty) to the Excel database...")
 
     # Column layout of the '2a. Database N flows' sheet.
     FIRST_DATA_ROW = 3     # data starts on row 3, after the two header rows
@@ -154,7 +154,7 @@ def write_mc_flows_to_international_report(summary_df):
 
         if year_found and not flow_found:
             # Logged rather than raised: not every flow is necessarily reported in this template.
-            print(f"[INFO] Strømkode '{flow_name}' ble ikke funnet for året {year} i Excel-malen. Hopper over.")
+            print(f"[INFO] Flow code '{flow_name}' was not found for year {year} in the Excel template. Skipping.")
         if not year_found:
             raise YearNotFoundError(
                 f"Året {year} mangler helt eller har feil format i kolonne P (16) i Excel-malen! "
@@ -162,7 +162,7 @@ def write_mc_flows_to_international_report(summary_df):
             )
 
     workbook.save(REPORT_PATH)
-    print("[SUCCESS] Det offisielle Excel-dokumentet er oppdatert på en strukturert måte!")
+    print("[SUCCESS] The official Excel document has been updated.")
 
 
 POOL_ORDER = ['at', 'rw', 'ag', 'hy', 'fs', 'ef', 'hs', 'mp', 'pr']
@@ -223,10 +223,10 @@ def write_residual_floor_report(floor_records, nsim, path='output_files/MC_resid
     det = set(map(tuple, df.loc[df['sim_id'] == 0, ['flow_name', 'year']].to_numpy()))
     summary['deterministic_floored'] = [(f, y) in det for f, y in zip(summary['flow_name'], summary['year'])]
     summary.to_csv(path, index=False)
-    print(f"[INFO] Avkapping ved 0 i rester: {len(summary)} strøm-år berørt, skrevet til {path}.")
+    print(f"[INFO] Flooring at 0 in residuals: {len(summary)} flow-years affected, written to {path}.")
     for flow, g in summary.groupby('flow_name'):
-        print(f"  {flow}: {len(g)} år, maks {100 * g['share_floored'].max():.1f} % av iterasjonene"
-              f"{' (også deterministisk: ' + str(sorted(g.loc[g.deterministic_floored, 'year'])) + ')' if g.deterministic_floored.any() else ''}")
+        print(f"  {flow}: {len(g)} years, max {100 * g['share_floored'].max():.1f} % of iterations"
+              f"{' (also deterministic: ' + str(sorted(g.loc[g.deterministic_floored, 'year'])) + ')' if g.deterministic_floored.any() else ''}")
 
 
 def setup_iteration(base_params, sampler, i):
@@ -253,33 +253,33 @@ def main():
             raise ValueError(f"Ukjente pooler: {sorted(unknown)}")
 
     print("="*60)
-    print("[INFO] Starter MC-rammeverk.")
-    print(f"[INFO] Aktiverte pooler: {', '.join(selected_pools).upper()}")
-    print(f"[INFO] Antall ønskede iterasjoner: {args.nsim}")
-    print(f"[INFO] Frø: {args.seed}")
+    print("[INFO] Starting MC framework.")
+    print(f"[INFO] Active pools: {', '.join(selected_pools).upper()}")
+    print(f"[INFO] Number of requested iterations: {args.nsim}")
+    print(f"[INFO] Seed: {args.seed}")
     print("="*60)
 
     # 1. PRE-LOAD DATA AND PARAMETERS ONCE
     preloaded_data = load_all_data(selected_pools)
 
-    print("[INFO] Pre-loader N_parameters.xlsx inn i RAM...")
+    print("[INFO] Pre-loading N_parameters.xlsx into RAM...")
     base_params = NParameters("parameters/N_parameters.xlsx")
     if 'trade_params' not in preloaded_data:
         preloaded_data['trade_params'] = base_params.get_trade_params()
 
-    print("[INFO] Trekker alle MC-verdier på forhånd...")
+    print("[INFO] Drawing all MC values in advance...")
     sampler = MCSampler(base_params, preloaded_data['trade_params'], args.nsim, seed=args.seed)
-    print(f"[INFO] {TRUNCATED_NORMAL_DRAWS[0]} normalfordelte trekk under 0 er trukket på nytt.")
+    print(f"[INFO] {TRUNCATED_NORMAL_DRAWS[0]} normal draws below 0 were redrawn.")
 
     all_mc_records = []
     floor_records = []
 
-    print(f"\n[INFO] Starter simuleringsløkke: Kjører {args.nsim} iterasjoner...")
+    print(f"\n[INFO] Starting simulation loop: running {args.nsim} iterations...")
     start_time = time.time()
 
     for i in range(args.nsim):
         if args.nsim <= 10 or i % (10 if args.nsim <= 100 else 50) == 0:
-            print(f"[INFO] Starter iterasjon {i} av {args.nsim}")
+            print(f"[INFO] Starting iteration {i} of {args.nsim}")
 
         current_params, dataset_noise, current_trade_factors = setup_iteration(base_params, sampler, i)
         records = run_once(preloaded_data, current_params, dataset_noise, current_trade_factors, selected_pools)
@@ -291,7 +291,7 @@ def main():
         floor_records.extend((f, y, i, v) for f, y, v in calc_utils.RESIDUAL_FLOOR_LOG)
 
     elapsed_time = time.time() - start_time
-    print(f"[SUKSESS] Simulering av {args.nsim} runder fullført på {elapsed_time:.4f} sekunder.")
+    print(f"[SUCCESS] Simulation of {args.nsim} rounds completed in {elapsed_time:.4f} seconds.")
 
     os.makedirs('output_files', exist_ok=True)
     write_residual_floor_report(floor_records, args.nsim)
@@ -301,26 +301,26 @@ def main():
         json.dump(run_info, f, indent=2)
 
     if args.export_raw_mc:
-        print("[INFO] Eksporterer rå per-iterasjon-data (--export-raw-mc)...")
+        print("[INFO] Exporting raw per-iteration data (--export-raw-mc)...")
         raw_df = pd.DataFrame(all_mc_records)
         raw_path = 'output_files/MC_Raw_Simulations.csv.gz'
         raw_df.to_csv(raw_path, index=False, compression='gzip')
-        print(f"[SUKSESS] Rådata skrevet til {raw_path} ({len(raw_df):,} rader).")
+        print(f"[SUCCESS] Raw data written to {raw_path} ({len(raw_df):,} rows).")
         param_path = 'output_files/MC_Raw_Parameters.csv.gz'
         sampler.to_long().to_csv(param_path, index=False, compression='gzip')
-        print(f"[SUKSESS] Trukne parameterverdier skrevet til {param_path}.")
+        print(f"[SUCCESS] Drawn parameter values written to {param_path}.")
 
     # 3. STATISTICAL ANALYSIS, EXCEL EXPORT AND PLOTTING
     summary_df = process_and_export_mc_results(all_mc_records)
 
     if args.no_excel:
-        print("[INFO] Kjører UTEN å skrive til offisiell Excel-mal (--no-excel er aktiv).")
+        print("[INFO] Running WITHOUT writing to the official Excel template (--no-excel is active).")
     else:
         write_mc_flows_to_international_report(summary_df)
 
     if args.uncertainty_contributions:
         import uncertainty_contributions
-        print("[INFO] Beregner bidrag til usikkerhet per strøm (--uncertainty-contributions)...")
+        print("[INFO] Computing uncertainty contributions per flow (--uncertainty-contributions)...")
         setup_iteration(base_params, sampler, 0)
         uncertainty_contributions.write(*uncertainty_contributions.compute(
             run_once, preloaded_data, base_params, selected_pools, args.seed))

@@ -108,7 +108,7 @@ def restore_merged_info(ws, merged_info):
                 tl.protection = copy(style.get('protection'))
                 tl.alignment = copy(style.get('alignment'))
         except Exception as e:
-            print("Advarsel: kunne ikke re-merge", coord, e)
+            print("Warning: could not re-merge", coord, e)
 
 def adjust_and_insert_row(ws, insert_at, amount=1):
     """

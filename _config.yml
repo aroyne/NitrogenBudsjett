@@ -1,11 +1,11 @@
 remote_theme: just-the-docs/just-the-docs
 title: Nitrogen Budget Norway
-description: Monte Carlo Simulation Results for Atmosphere (AT)
+description: Monte Carlo simulation results for the Norwegian national nitrogen budget
 
-# Tvinger temaet til å sortere basert på nav_order
+# Force the theme to sort the navigation by nav_order
 nav_sort: case_insensitive
 
-# Ekskluderer index.md fra selve menylisten (den blir i stedet til den store "Hovedknappen" øverst til venstre)
+# Exclude index.md from the nav list (it becomes the large "Home" button at the top left instead)
 nav_exclude:
   - /index.md
   
@@ -17,7 +17,7 @@ scholar:
   locale: en
   source: ./
   bibliography: library.bib
-  type: :latex              # <--- Viktig! Tolker \cite, \citet, \citep i Markdown
+  type: :latex              # Interpret \cite, \citet, \citep in Markdown
   references_section: 
       title: References
       
