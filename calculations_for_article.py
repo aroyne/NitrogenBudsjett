@@ -46,6 +46,8 @@ from math import erf, sqrt
 
 import numpy as np
 import pandas as pd
+import argparse
+
 
 STATS_FILE = 'output_files/MC_Reporting_Statistics.xlsx'
 RAW_FILE = 'output_files/MC_Raw_Simulations.csv.gz'
@@ -337,6 +339,28 @@ FOOD_EXPORT_TYPES = {'korn/planter', 'kjøtt/fisk/meieri/egg', 'mat'}
 FOOD_IMPORT_TYPES = FOOD_EXPORT_TYPES | {'fiskebiprodukter'}
 FISH_KONV = {'fish_fresh_frozen', 'dried_salted_fish', 'dried_fish'}
 
+ORGANIC_WASTE_FERTILIZER = [
+    'PR.SO-AG.SM-Biologically treated organic waste-Nmix',
+]
+
+SEWAGE_SLUDGE_FERTILIZER = [
+    'PR.WW-AG.SM-Sewage sludge fertilizer-Nmix',
+]
+
+SEEDS_AND_PLANTING_MATERIAL = [
+    'MP.FP-AG.SM-Seeds and planting material -Nmix',
+]
+
+LIVE_ANIMAL_IMPORT = [
+    'RW.RW-AG.MM-Live animal import-Nmix',
+]
+
+Q1A_ADDITIONAL_INPUTS = (
+    ORGANIC_WASTE_FERTILIZER
+    + SEWAGE_SLUDGE_FERTILIZER
+    + SEEDS_AND_PLANTING_MATERIAL
+    + LIVE_ANIMAL_IMPORT
+)
 
 @functools.lru_cache(maxsize=None)
 def _food_trade_n_by_year(is_import, include_fish, years=ANALYSIS_YEARS):
@@ -416,6 +440,50 @@ def q1a_ag_whole_nue(df, years=ANALYSIS_YEARS):
     out = sum_flows(df, FOOD_CROP_PRODUCTS + INDUSTRIAL_CROP_PRODUCTS + ANIMAL_PRODUCTS + NON_EDIBLE_ANIMAL_PRODUCTS, years)
     return 100 * out / inp
 
+
+def q1a_ag_whole_nue_extended(df, years=ANALYSIS_YEARS):
+    """AG whole-system NUE (%), with an extended external-input boundary.
+
+    Includes the original Q1a inputs plus biologically treated organic waste,
+    sewage-sludge fertilizer, seeds and planting material, and imported live
+    animals. Ammonia for straw treatment is already included in Q1a.
+    """
+    inp = sum_flows(
+        df,
+        FERTILIZER_SM
+        + DEPOSITION_SM
+        + GRAZING_UTMARK
+        + BNF_SM
+        + FEED_IMPORT
+        + STRAW_AMMONIA
+        + Q1A_ADDITIONAL_INPUTS,
+        years,
+    )
+
+    out = sum_flows(
+        df,
+        FOOD_CROP_PRODUCTS
+        + INDUSTRIAL_CROP_PRODUCTS
+        + ANIMAL_PRODUCTS
+        + NON_EDIBLE_ANIMAL_PRODUCTS,
+        years,
+    )
+
+    return 100 * out / inp
+
+
+def q1a_ag_whole_nue_extended_difference_pct(
+        df,
+        years=ANALYSIS_YEARS):
+    """Difference between extended and original Q1a NUE, relative to original.
+
+    A negative result means that the extended input boundary gives a lower
+    NUE than the original Q1a calculation.
+    """
+    original = q1a_ag_whole_nue(df, years)
+    extended = q1a_ag_whole_nue_extended(df, years)
+
+    return 100 * (extended - original) / original
 
 def q1b_ag_mm_nue(df, years=ANALYSIS_YEARS):
     """AG.MM alone. Feed counted in full as input since the subsystem is
@@ -592,6 +660,35 @@ def ag_losses_total(df, years=ANALYSIS_YEARS):
     return sum_flows(df, AG_ATMOSPHERIC_LOSSES + AG_LEACHING, years)
 
 
+def ag_losses_total_per_hectare(df, years=ANALYSIS_YEARS):
+    """All agricultural N losses, kg N/ha/yr.
+
+    Includes NH3, N2O, NOx and N2 emissions to the atmosphere, plus
+    leaching to water, from both AG.SM and AG.MM.
+    """
+    kt_to_kg_per_ha = 1.0e6 / AGRICULTURAL_AREA_HA
+    return ag_losses_total(df, years) * kt_to_kg_per_ha
+
+def ag_losses_excl_n2_per_hectare(df, years=ANALYSIS_YEARS):
+    """Agricultural N losses excluding N2, kg N/ha/yr.
+
+    Includes NH3, N2O and NOx emissions to the atmosphere plus leaching
+    to water, from AG.SM and AG.MM. Excludes denitrification as N2.
+    """
+    kt_to_kg_per_ha = 1.0e6 / AGRICULTURAL_AREA_HA
+
+    atmospheric_excl_n2 = [
+        flow for flow in AG_ATMOSPHERIC_LOSSES
+        if not flow.endswith('-N2')
+    ]
+
+    losses_excl_n2 = (
+        sum_flows(df, atmospheric_excl_n2, years)
+        + sum_flows(df, AG_LEACHING, years)
+    )
+
+    return losses_excl_n2 * kt_to_kg_per_ha
+
 def fodder_loss_to_close_mm(df, years=ANALYSIS_YEARS):
     """Share of Fodder crops (%) that would have to be lost between field and
     feed trough for the AG.MM balance to be zero. A loss L removes L x Fodder
@@ -639,12 +736,51 @@ def ag_per_hectare(df, years=ANALYSIS_YEARS):
     })
 
 
+def mineral_fertilizer_per_hectare(df, years=ANALYSIS_YEARS):
+    """Mineral fertilizer applied to agricultural soil, kg N/ha/yr.
+
+    Includes both domestically produced and imported mineral fertilizer
+    delivered to AG.SM.
+    """
+    kt_to_kg_per_ha = 1.0e6 / AGRICULTURAL_AREA_HA
+    return sum_flows(df, FERTILIZER_SM, years) * kt_to_kg_per_ha
+
+def nitrogen_surplus_per_hectare(df, years=ANALYSIS_YEARS):
+    """Agricultural soil nitrogen surplus, kg N/ha/yr.
+
+    Defined as mineral fertilizer (domestic + imported) + manure application
+    + biological N2 fixation + atmospheric deposition, minus N removed in
+    fodder crops, food crop products and industrial crop products.
+
+    This is a soil-surface balance. It excludes, among other things, seeds,
+    sewage sludge, organic waste and other non-manure organic fertilizers.
+    """
+    inputs = sum_flows(
+        df,
+        FERTILIZER_SM
+        + MANURE_APPLICATION
+        + BNF_SM
+        + DEPOSITION_SM,
+        years,
+    )
+
+    crop_removal = sum_flows(
+        df,
+        FODDER_CROPS
+        + FOOD_CROP_PRODUCTS
+        + INDUSTRIAL_CROP_PRODUCTS,
+        years,
+    )
+
+    kt_to_kg_per_ha = 1.0e6 / AGRICULTURAL_AREA_HA
+    return (inputs - crop_removal) * kt_to_kg_per_ha
+
+
 NOX_FLOWS_ALL_POOLS = [
     'AG.MM-AT.AT-Emissions-NOx', 'AG.SM-AT.AT-Emissions-NOx',
     'EF.EC-AT.AT-Emissions-NOx', 'EF.IC-AT.AT-Emissions-NOx', 'EF.OE-AT.AT-Emissions-NOx', 'EF.TR-AT.AT-Emissions-NOx',
     'MP.OP-AT.AT-Emissions-NOx', 'PR.SO-AT.AT-Emissions-NOx',
 ]
-
 
 @functools.lru_cache(maxsize=None)
 def _population():
@@ -898,6 +1034,81 @@ def at_nr_net_export(df, years=ANALYSIS_YEARS, include_rw=True, include_n2o=True
     return sum_flows(df, into_at, years) - sum_flows(df, out_of_at, years)
 
 
+def reactive_n_to_air(df, years=ANALYSIS_YEARS):
+    """Brutto utslipp av reaktivt N til atmosfæren, kt N/år.
+
+    Samme definisjon som luftpanelene i
+    make_emissions_timeseries_with_coastal.py:
+    NOx, NH3 og N2O som går inn til AT.AT.
+
+    N2 tas ikke med, siden det ikke er reaktivt nitrogen.
+    Atmosfærisk transport fra RW.RW og deposisjon tas heller ikke med.
+    """
+    flows = [
+        f for f in flow_names(df)
+        if f.split('-')[1] == 'AT.AT'
+        and f.endswith(('-NOx', '-NH3', '-N2O'))
+    ]
+    return sum_flows(df, flows, years)
+
+
+def n_to_coastal_water(df, years=ANALYSIS_YEARS):
+    """Alt N som går inn til HY.CW, kt N/år.
+
+    Samme total som kystvannspanelet i
+    make_emissions_timeseries_with_coastal.py.
+    """
+    flows = [
+        f for f in flow_names(df)
+        if f.split('-')[1] == 'HY.CW'
+    ]
+    return sum_flows(df, flows, years)
+
+
+def total_n_wasted(df, years=ANALYSIS_YEARS):
+    """Total N wasted, kt N/år.
+
+    Samme systemgrense som de fire panelene i figuren:
+    NOx + NH3 + N2O til atmosfæren, pluss all N-tilførsel til HY.CW.
+    """
+    return reactive_n_to_air(df, years) + n_to_coastal_water(df, years)
+
+
+def reactive_n_to_air_per_capita(df, years=ANALYSIS_YEARS):
+    """Reaktivt N til atmosfæren, kg N/person/år.
+
+    Samme avgrensning som luftpanelene i figuren:
+    NH3 + NOx + N2O til AT.AT.
+    """
+    return (
+        reactive_n_to_air(df, years) * 1.0e6
+        / _population().reindex(list(years))
+    )
+
+
+def n_to_coastal_water_per_capita(df, years=ANALYSIS_YEARS):
+    """N til HY.CW, kg N/person/år.
+
+    Samme avgrensning som kystvannspanelet i figuren:
+    alle strømmer inn til HY.CW.
+    """
+    return (
+        n_to_coastal_water(df, years) * 1.0e6
+        / _population().reindex(list(years))
+    )
+
+
+def total_n_wasted_per_capita(df, years=ANALYSIS_YEARS):
+    """Total N wasted, kg N/person/år.
+
+    NH3 + NOx + N2O til atmosfæren, pluss alle N-strømmer til HY.CW.
+    """
+    return (
+        total_n_wasted(df, years) * 1.0e6
+        / _population().reindex(list(years))
+    )
+
+
 def deposition_total(df, years=ANALYSIS_YEARS):
     """Total N deposition to all Norwegian land and freshwater classes (kt N/yr)."""
     return sum_flows(df, [f for f in _at_flows(df, direction='out') if '-Deposition-' in f], years)
@@ -948,6 +1159,160 @@ def excreta_share_of_aquafeed(df, years=ANALYSIS_YEARS):
     imported (%)."""
     return 100 * sum_flows(df, AQUACULTURE_EXCRETA, years) / sum_flows(df, AQUACULTURE_FEED, years)
 
+
+def coastal_water_with_1990s_aquaculture(
+        df,
+        reference_period=(1990, 1992),
+        target_period=(2022, 2024)):
+    """Mean N input to HY.CW in 2022-2024, kt N/yr, with direct aquaculture
+    losses replaced by their mean level in 1990-1992.
+
+    River inflow and treated wastewater remain at observed 2022-2024 levels.
+    Only HY.AC excretia and waste-feed flows are replaced.
+    """
+    ref_years = range(reference_period[0], reference_period[1] + 1)
+    target_years = range(target_period[0], target_period[1] + 1)
+
+    actual_target = n_to_coastal_water(df, target_years).mean()
+
+    aquaculture_flows = AQUACULTURE_EXCRETA + AQUACULTURE_WASTE_FEED
+
+    aquaculture_target = sum_flows(
+        df, aquaculture_flows, target_years
+    ).mean()
+
+    aquaculture_reference = sum_flows(
+        df, aquaculture_flows, ref_years
+    ).mean()
+
+    return actual_target - aquaculture_target + aquaculture_reference
+
+def total_n_wasted_per_capita_with_1990s_aquaculture(
+        df,
+        reference_period=(1990, 1992),
+        target_period=(2022, 2024)):
+    """Total N wasted per capita with aquaculture losses replaced.
+
+    For each target year, retains actual reactive-N emissions to air and
+    all non-aquaculture inputs to coastal water, but replaces direct
+    aquaculture losses to HY.CW (excretia + waste feed) with their mean
+    annual level in the reference period.
+
+    Returns kg N/person/yr for every target year.
+    """
+    reference_years = range(reference_period[0], reference_period[1] + 1)
+    target_years = range(target_period[0], target_period[1] + 1)
+
+    aquaculture_flows = AQUACULTURE_EXCRETA + AQUACULTURE_WASTE_FEED
+
+    # Ett felles, årlig akvakulturnivå: gjennomsnittet i 1990-1992.
+    aquaculture_1990s = sum_flows(
+        df, aquaculture_flows, reference_years
+    ).mean()
+
+    # Faktisk N til kystvann i hvert av årene 2022-2024.
+    coastal_actual = n_to_coastal_water(df, target_years)
+
+    # Faktiske direkte akvakulturtap i hvert av årene 2022-2024.
+    aquaculture_actual = sum_flows(
+        df, aquaculture_flows, target_years
+    )
+
+    coastal_counterfactual = (
+        coastal_actual
+        - aquaculture_actual
+        + aquaculture_1990s
+    )
+
+    total_counterfactual_kt = (
+        reactive_n_to_air(df, target_years)
+        + coastal_counterfactual
+    )
+
+    return (
+        total_counterfactual_kt * 1.0e6
+        / _population().reindex(list(target_years))
+    )
+
+def print_aquaculture_replacement_counterfactual(df, sims):
+    """Print actual and counterfactual total N wasted per capita.
+
+    Counterfactual: direct aquaculture losses to HY.CW in 2022-2024 are
+    replaced by their mean annual 1990-1992 level. Reactive N emissions to
+    air and all other HY.CW inputs stay at observed 2022-2024 levels.
+    """
+    target_years = range(2022, 2025)
+
+    # Faktisk total: reaktivt N til luft + N til HY.CW.
+    actual_series = total_n_wasted_per_capita(df, target_years)
+
+    # Kontrafaktisk total med akvakulturstrømmene byttet ut.
+    counterfactual_series = total_n_wasted_per_capita_with_1990s_aquaculture(
+        df
+    )
+
+    actual = actual_series.mean()
+    counterfactual = counterfactual_series.mean()
+
+    reduction = actual - counterfactual
+    reduction_percent = 100 * reduction / actual
+
+    # Samme beregning innen hver MC-iterasjon. Dermed beholdes korrelasjonen
+    # mellom luft-, vann- og akvakulturstrømmer innen hver simulering.
+    mc_actual = np.array([
+        total_n_wasted_per_capita(sim_df, target_years).mean()
+        for sim_df in sims
+    ])
+
+    mc_counterfactual = np.array([
+        total_n_wasted_per_capita_with_1990s_aquaculture(sim_df).mean()
+        for sim_df in sims
+    ])
+
+    mc_reduction = mc_actual - mc_counterfactual
+    mc_reduction_percent = 100 * mc_reduction / mc_actual
+
+    print(
+        "\nTotal N wasted per capita, counterfactual aquaculture level"
+    )
+    print(
+        "  Scenario: 2022-2024 reactive-N emissions to air and all "
+        "non-aquaculture water inputs are unchanged; direct aquaculture "
+        "losses to HY.CW are replaced by their 1990-1992 mean."
+    )
+    print(
+        f"  Actual total, 2022-2024:                 "
+        f"{actual:.2f} kg N/person/yr"
+    )
+    print(
+        f"  Total with 1990-1992 aquaculture level:  "
+        f"{counterfactual:.2f} kg N/person/yr"
+    )
+    print(
+        f"  Reduction:                                "
+        f"{reduction:.2f} kg N/person/yr "
+        f"({reduction_percent:.1f}% lower)"
+    )
+    print(
+        f"  MC counterfactual, 95% interval:          "
+        f"{np.percentile(mc_counterfactual, 50):.2f} "
+        f"[{np.percentile(mc_counterfactual, 2.5):.2f}, "
+        f"{np.percentile(mc_counterfactual, 97.5):.2f}] "
+        f"kg N/person/yr"
+    )
+    print(
+        f"  MC reduction, 95% interval:               "
+        f"{np.percentile(mc_reduction, 50):.2f} "
+        f"[{np.percentile(mc_reduction, 2.5):.2f}, "
+        f"{np.percentile(mc_reduction, 97.5):.2f}] "
+        f"kg N/person/yr"
+    )
+    print(
+        f"  MC reduction (%), 95% interval:           "
+        f"{np.percentile(mc_reduction_percent, 50):.1f}% "
+        f"[{np.percentile(mc_reduction_percent, 2.5):.1f}%, "
+        f"{np.percentile(mc_reduction_percent, 97.5):.1f}%]"
+    )
 
 def _pool_flows(df, prefix, direction):
     """Flow names into ('in') or out of ('out') the pool or subpool whose
@@ -1265,6 +1630,8 @@ def mc_trend_interval_independent_years(matrix, years=ANALYSIS_YEARS, n_resample
 # term's own uncertainty.
 SERIES = [
     ('q1a', "Q1a: AG whole NUE (%), external flows only", q1a_ag_whole_nue, True),
+    ('q1a_extended', "Q1a: AG whole NUE (%), extended external-input boundary", q1a_ag_whole_nue_extended, True),
+    ('q1a_extended_difference_pct', "Q1a: extended NUE relative difference from original (%)", q1a_ag_whole_nue_extended_difference_pct, True),
     ('q1b', "Q1b: AG.MM alone NUE (%)", q1b_ag_mm_nue, True),
     ('q1c', "Q1c: AG.SM alone NUE (%)", q1c_ag_sm_nue, True),
     ('q2_naive', "Q2: naive AG-whole NUE (%) (= Q1a, repeated for comparison)", lambda d: q2_corrected_ag_whole_nue(d)[0], True),
@@ -1276,12 +1643,16 @@ SERIES = [
     ('balance_sm', "AG.SM full mass balance (kt N/yr, in - out)", ag_sm_balance, True),
     ('balance_ag', "AG total mass balance (kt N/yr, MM + SM)", ag_total_balance, True),
     ('ag_losses', "AG total N losses (kt N/yr, NH3 + N2O + NOx + N2 + leaching)", ag_losses_total, True),
+    ('ag_losses_total_per_ha', f"All agricultural N losses per hectare: NH3 + N2O + NOx + N2 + leaching " f"(kg N/ha/yr, area={AGRICULTURAL_AREA_HA:,} ha)", ag_losses_total_per_hectare, True),
+    ('ag_losses_excl_n2_per_ha',f"Agricultural N losses per hectare, excluding N2: NH3 + N2O + NOx + leaching " f"(kg N/ha/yr, area={AGRICULTURAL_AREA_HA:,} ha)", ag_losses_excl_n2_per_hectare, True),
     ('fodder_loss_mm', "Fodder crops loss needed to close the AG.MM balance (% of Fodder crops)", fodder_loss_to_close_mm, True),
     ('fodder_loss_sm', "Fodder crops loss needed to close the AG.SM balance (% of Fodder crops)", fodder_loss_to_close_sm, True),
     ('fodder_crops', "Fodder crops incl. innmark grazing (kt N/yr)", lambda d: sum_flows(d, FODDER_CROPS), True),
     ('leaching_per_ha', f"AG leaching per hectare (kg N/ha/yr, area={AGRICULTURAL_AREA_HA:,} ha)", lambda d: ag_per_hectare(d)['leaching_kgN_ha'], True),
     ('atmospheric_per_ha', f"AG atmospheric losses per hectare (kg N/ha/yr, area={AGRICULTURAL_AREA_HA:,} ha)", lambda d: ag_per_hectare(d)['atmospheric_kgN_ha'], True),
     ('input_per_ha', f"AG soil N input per hectare (kg N/ha/yr, area={AGRICULTURAL_AREA_HA:,} ha)", lambda d: ag_per_hectare(d)['input_kgN_ha'], True),
+    ('mineral_fertilizer_per_ha', f"Mineral fertilizer applied per hectare " f"(kg N/ha/yr, area={AGRICULTURAL_AREA_HA:,} ha)", mineral_fertilizer_per_hectare, True),
+    ('nitrogen_surplus_per_ha', f"Agricultural N surplus per hectare: mineral fertilizer + manure + " f"BNF + deposition - crop removal " f"(kg N/ha/yr, area={AGRICULTURAL_AREA_HA:,} ha)", nitrogen_surplus_per_hectare, True),
     ('nox_per_capita', "National NOx emissions per capita (g N/person/yr)", nox_emissions_per_capita, True),
     ('balance_ef', "EF overall mass balance (kt N/yr, in - out)", ef_balance, True),
     ('ammonia_import', "Ammonia import (kt N/yr)", ammonia_import, True),
@@ -1301,6 +1672,12 @@ SERIES = [
     ('at_nr_net_export_excl_rw_n2o', "Net Nr export to the atmosphere excl. RW and N2O (kt N/yr)", lambda d: at_nr_net_export(d, include_rw=False, include_n2o=False), True),
     ('at_nr_net_export', "Net Nr export to the atmosphere incl. RW transport (= AT balance without N2) (kt N/yr)", at_nr_net_export, True),
     ('at_nr_net_export_excl_n2o', "Net Nr export to the atmosphere incl. RW transport, excl. N2O (kt N/yr)", lambda d: at_nr_net_export(d, include_n2o=False), True),
+    ('n_wasted_total', "Total N wasted: reactive N to air + N to coastal water (kt N/yr)", total_n_wasted, True),
+    ('n_to_air_reactive', "Reactive N emitted to air: NH3 + NOx + N2O (kt N/yr)", reactive_n_to_air, True),
+    ('n_to_coastal_water', "Total N entering coastal water HY.CW (kt N/yr)", n_to_coastal_water, True),
+    ('n_to_air_reactive_per_capita', "Reactive N emissions to atmosphere: NOx + NH3 + N2O (kg N/person/yr)", reactive_n_to_air_per_capita, True),
+    ('n_to_coastal_water_per_capita', "N entering coastal waters HY.CW (kg N/person/yr)", n_to_coastal_water_per_capita, True),
+    ('n_wasted_total_per_capita', "Total N wasted: atmosphere + coastal water (kg N/person/yr)", total_n_wasted_per_capita, True),
     ('cross_border_net', "Atmospheric cross-border inflow minus outflow, OXN + RDN (kt N/yr)", cross_border_net_inflow, True),
     ('inflow_coastal', "Inflow to coastal waters, HY.SW to HY.CW (kt N/yr)", lambda d: sum_flows(d, INFLOW_TO_COASTAL_WATERS), True),
     ('aquaculture_production', "Aquaculture production, HY.AC to MP.FP (kt N/yr)", lambda d: sum_flows(d, AQUACULTURE_PRODUCTION), True),
@@ -1400,25 +1777,65 @@ SEGMENTS = {
 
 # Period averages other than the standard 1990-1992 / 2022-2024 ones.
 PERIOD_MEANS = {
-    'ag_losses': [(1990, 1991)],
+    'ag_losses': [(1990, 1991), (2022, 2024)],
+    'ag_losses_total_per_ha': [(1990, 1992), (2022, 2024)],
+    'n_wasted_total': [(1990, 1992), (2022, 2024)],
+    'n_to_air_reactive': [(1990, 1992), (2022, 2024)],
+    'n_to_coastal_water': [(1990, 1992), (2022, 2024)],
+    'n_to_air_reactive_per_capita': [(1990, 1992), (2022, 2024)],
+    'n_to_coastal_water_per_capita': [(1990, 1992), (2022, 2024)],
+    'n_wasted_total_per_capita': [(1990, 1992), (2022, 2024)],
+    'ag_losses_excl_n2_per_ha': [(1990, 1992), (2022, 2024)],   
+    'mineral_fertilizer_per_ha': [(1990, 1992), (2022, 2024)],
+    'nitrogen_surplus_per_ha': [(1990, 1992), (2017, 2019, 2020), (2022, 2024)],
+    'q1a_extended': [(1990, 1992), (2022, 2024)],
+    'q1a_extended_difference_pct': [(1990, 1992), (2022, 2024)],
 }
 
 
-def period_mean_interval(result, start_year, end_year, years=ANALYSIS_YEARS, seed=MC_RESAMPLE_SEED):
-    """Mean of the central series over start_year-end_year, with the
-    2.5/50/97.5 percentiles of the same mean across MC iterations under
-    variant (i) (each iteration's own years) and variant (ii) (each year
-    drawn from a random iteration, as in mc_trend_interval_independent_years)."""
-    years = list(years)
-    cols = [years.index(y) for y in range(start_year, end_year + 1)]
+def period_mean_interval(result, period, years=ANALYSIS_YEARS,
+                         seed=MC_RESAMPLE_SEED):
+    """Mean for a selected period, with MC intervals.
+
+    `period` may be either:
+
+    - (start_year, end_year), interpreted as every year in that inclusive
+      range, for example (2022, 2024); or
+    - an explicit tuple/list of three or more years, for example
+      (2017, 2019, 2020), allowing discontinuous periods.
+    """
+    analysis_years = list(years)
+
+    if len(period) == 2:
+        start_year, end_year = period
+        selected_years = list(range(start_year, end_year + 1))
+    else:
+        selected_years = list(period)
+
+    missing = [year for year in selected_years if year not in analysis_years]
+    if missing:
+        raise ValueError(
+            f"Period years are outside ANALYSIS_YEARS: {missing}"
+        )
+
+    cols = [analysis_years.index(year) for year in selected_years]
     matrix = result['mc']['matrix'][:, cols]
+
     rng = np.random.default_rng(seed)
     picks = rng.integers(0, matrix.shape[0], size=matrix.shape)
     resampled = matrix[picks, np.arange(matrix.shape[1])]
+
     return {
-        'central_series': result['series'].loc[start_year:end_year].mean(),
-        'mc_i': tuple(np.percentile(matrix.mean(axis=1), [2.5, 50, 97.5])),
-        'mc_ii': tuple(np.percentile(resampled.mean(axis=1), [2.5, 50, 97.5])),
+        'selected_years': selected_years,
+        'central_series': result['series'].loc[selected_years].mean(),
+        'mc_i': tuple(np.percentile(
+            matrix.mean(axis=1),
+            [2.5, 50, 97.5],
+        )),
+        'mc_ii': tuple(np.percentile(
+            resampled.mean(axis=1),
+            [2.5, 50, 97.5],
+        )),
     }
 
 
@@ -1452,11 +1869,18 @@ def period_ratios(results, ratios=PERIOD_RATIOS):
 
 
 def period_means(results, periods=PERIOD_MEANS):
-    """period_mean_interval for every entry in PERIOD_MEANS, keyed by
-    (series key, start year, end year)."""
+    """period_mean_interval for every configured period.
+
+    Periods may be continuous (start_year, end_year) or explicit sets of
+    years, such as (2017, 2019, 2020).
+    """
     by_key = {r['key']: r for r in results}
-    return {(key, a, b): period_mean_interval(by_key[key], a, b)
-            for key, spans in periods.items() for a, b in spans}
+
+    return {
+        (key, tuple(period)): period_mean_interval(by_key[key], period)
+        for key, spans in periods.items()
+        for period in spans
+    }
 
 
 def segment_trends(results, segments=SEGMENTS, years=ANALYSIS_YEARS):
@@ -1484,11 +1908,36 @@ def segment_trends(results, segments=SEGMENTS, years=ANALYSIS_YEARS):
     return out
 
 
-def compute_all():
-    """Summaries for every series in SERIES, in order."""
+def select_series(keys=None):
+    """Returnerer hele SERIES, eller bare seriene med oppgitte nøkler."""
+    if not keys:
+        return SERIES
+
+    by_key = {entry[0]: entry for entry in SERIES}
+    unknown = [key for key in keys if key not in by_key]
+
+    if unknown:
+        available = ', '.join(by_key)
+        raise ValueError(
+            f"Ukjente serienøkler: {', '.join(unknown)}\n"
+            f"Tilgjengelige nøkler: {available}"
+        )
+
+    return [by_key[key] for key in keys]
+
+
+
+def compute_all(series_specs=None):
+    """Summaries for selected series, in the requested order."""
     df = load_stats()
     sims = load_raw_simulations()
-    return [summarize_series(key, label, fn, mc, df, sims) for key, label, fn, mc in SERIES], len(sims)
+    series_specs = SERIES if series_specs is None else series_specs
+
+    results = [
+        summarize_series(key, label, fn, mc, df, sims)
+        for key, label, fn, mc in series_specs
+    ]
+    return results, len(sims)
 
 
 # =============================================================================
@@ -1522,33 +1971,146 @@ def print_summary(result, years=ANALYSIS_YEARS):
 
 
 def main():
-    results, n_sims = compute_all()
+    parser = argparse.ArgumentParser(
+        description="Beregn og skriv ut utvalgte artikkelstatistikker."
+    )
+    parser.add_argument(
+        '--only',
+        metavar='KEY[,KEY,...]',
+        help="Bare beregn og skriv ut disse serienøklene, kommaseparert. "
+             "Eksempel: --only q1a,q1b,q1c",
+    )
+    parser.add_argument(
+        '--list',
+        action='store_true',
+        help="Vis alle tilgjengelige serienøkler og avslutt.",
+    )
+    parser.add_argument(
+        '--no-segments',
+        action='store_true',
+        help="Ikke skriv ut delperiode-trender.",
+    )
+    parser.add_argument(
+        '--no-period-means',
+        action='store_true',
+        help="Ikke skriv ut ekstra periodegjennomsnitt.",
+    )
+    parser.add_argument(
+        '--aquaculture-counterfactual',
+        action='store_true',
+        help=(
+            "Skriv ut HY.CW-tilførsel i 2022-2024 dersom direkte "
+            "akvakulturtilførsel (ekskresjon + fôrspill) erstattes med "
+            "gjennomsnittet for 1990-1992."
+        ),
+    )
+
+    args = parser.parse_args()
+
+    if args.list:
+        print("Tilgjengelige serienøkler:\n")
+        for key, label, _, _ in SERIES:
+            print(f"  {key:<30} {label}")
+        return
+
+    keys = None
+    if args.only:
+        keys = [key.strip() for key in args.only.split(',') if key.strip()]
+
+    try:
+        selected = select_series(keys)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    results, n_sims = compute_all(selected)
     years = list(ANALYSIS_YEARS)
 
     print("=" * 78)
-    print("Calculations for the article: NUE, AG mass balances, per-hectare and per-capita figures")
-    print(f"Source: {STATS_FILE} + {RAW_FILE} ({n_sims} iterations)   Years: {years[0]}-{years[-1]}")
+    print("Calculations for the article: selected statistics")
+    print(f"Source: {STATS_FILE} + {RAW_FILE} ({n_sims} iterations)   "
+          f"Years: {years[0]}-{years[-1]}")
     print("=" * 78)
+
     for result in results:
         print_summary(result)
-    print("\nOther period averages")
-    for (key, a, b), m in period_means(results).items():
-        print(f"  {key} {a}-{b}: {m['central_series']:.2f}  MC (i) {m['mc_i'][1]:.2f} [{m['mc_i'][0]:.2f}, {m['mc_i'][2]:.2f}]"
-              f"  MC (ii) {m['mc_ii'][1]:.2f} [{m['mc_ii'][0]:.2f}, {m['mc_ii'][2]:.2f}]")
-    print("\nSub-period trends")
-    for (key, a, b), trend in segment_trends(results).items():
-        print(f"  {key} {a}-{b}: {trend['pct_change']:+.1f}% "
-              f"[95% CI {trend['pct_change_lo']:+.1f} to {trend['pct_change_hi']:+.1f}]  MK p={trend['mk_p']:.4f}"
-              f"   {a}-{a+2} avg {trend['avg_start']:.2f}, {b-2}-{b} avg {trend['avg_end']:.2f}")
-        if trend['mc_i'] is None:
-            continue
-        q, same_i, _ = trend['mc_i']
-        _, same_ii, _ = trend['mc_ii']
-        print(f"      MC (i): {a}-{a+2} avg {q.loc[0.025, 'avg_start']:.2f} to {q.loc[0.975, 'avg_start']:.2f}, "
-              f"{b-2}-{b} avg {q.loc[0.025, 'avg_end']:.2f} to {q.loc[0.975, 'avg_end']:.2f}, "
-              f"change {q.loc[0.5, 'pct_change']:+.1f}% [{q.loc[0.025, 'pct_change']:+.1f} to {q.loc[0.975, 'pct_change']:+.1f}%]; "
-              f"same sign as median trend (i) {100 * same_i:.1f}%, (ii) {100 * same_ii:.1f}%")
+
+    selected_keys = {r['key'] for r in results}
+
+    if not args.no_period_means:
+        selected_periods = {
+            key: spans
+            for key, spans in PERIOD_MEANS.items()
+            if key in selected_keys
+        }
+
+        if selected_periods:
+            print("\nOther period averages")
+            for (key, period), m in period_means(
+                    results, selected_periods
+            ).items():
+                period_label = (
+                    f"{period[0]}-{period[1]}"
+                    if len(period) == 2
+                    else ",".join(map(str, period))
+                )
+
+                print(
+                    f"  {key} {period_label}: "
+                    f"{m['central_series']:.2f}  "
+                    f"MC (i) {m['mc_i'][1]:.2f} "
+                    f"[{m['mc_i'][0]:.2f}, {m['mc_i'][2]:.2f}]"
+                    f"  MC (ii) {m['mc_ii'][1]:.2f} "
+                    f"[{m['mc_ii'][0]:.2f}, {m['mc_ii'][2]:.2f}]"
+                )
+
+    if not args.no_segments:
+        selected_segments = {
+            key: spans
+            for key, spans in SEGMENTS.items()
+            if key in selected_keys
+        }
+
+        if selected_segments:
+            print("\nSub-period trends")
+            for (key, a, b), trend in segment_trends(results, selected_segments).items():
+                print(
+                    f"  {key} {a}-{b}: {trend['pct_change']:+.1f}% "
+                    f"[95% CI {trend['pct_change_lo']:+.1f} "
+                    f"to {trend['pct_change_hi']:+.1f}]  "
+                    f"MK p={trend['mk_p']:.4f}"
+                    f"   {a}-{a+2} avg {trend['avg_start']:.2f}, "
+                    f"{b-2}-{b} avg {trend['avg_end']:.2f}"
+                )
+
+                if trend['mc_i'] is None:
+                    continue
+
+                q, same_i, _ = trend['mc_i']
+                _, same_ii, _ = trend['mc_ii']
+
+                print(
+                    f"      MC (i): {a}-{a+2} avg "
+                    f"{q.loc[0.025, 'avg_start']:.2f} to "
+                    f"{q.loc[0.975, 'avg_start']:.2f}, "
+                    f"{b-2}-{b} avg "
+                    f"{q.loc[0.025, 'avg_end']:.2f} to "
+                    f"{q.loc[0.975, 'avg_end']:.2f}, "
+                    f"change {q.loc[0.5, 'pct_change']:+.1f}% "
+                    f"[{q.loc[0.025, 'pct_change']:+.1f} to "
+                    f"{q.loc[0.975, 'pct_change']:+.1f}%]; "
+                    f"same sign as median trend (i) {100 * same_i:.1f}%, "
+                    f"(ii) {100 * same_ii:.1f}%"
+                )
+
+    if args.aquaculture_counterfactual:
+        # compute_all() laster disse internt, men returnerer dem ikke.
+        # Lastes derfor på nytt bare når dette valgfrie resultatet etterspørres.
+        df = load_stats()
+        sims = load_raw_simulations()
+        print_aquaculture_replacement_counterfactual(df, sims)
+    
     print("\n" + "=" * 78)
+
 
 
 if __name__ == '__main__':
